@@ -85,8 +85,12 @@ class Accountant(ABC):
         """
         Rollback/release a reservation.
 
-        Called when a reservation needs to be cancelled (e.g., if another
-        accountant fails to reserve, or if the LLM call fails).
+        Called when a reservation needs to be cancelled and no model call
+        has been made against it: another accountant failed to reserve, or
+        the call failed before the provider sent anything back. A call that
+        may have cost something (it completed, failed part-way, was
+        cancelled, or was a chain that paused) is settled instead, never
+        rolled back. Each reservation is settled or rolled back once.
 
         The default implementation settles for 0, but accountants may override
         this for different behavior.

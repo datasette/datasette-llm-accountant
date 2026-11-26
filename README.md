@@ -37,6 +37,18 @@ When installed, all prompts made through `datasette-llm` are automatically wrapp
 4. The actual cost is calculated via `PricingProvider.calculate_cost_from_response()`
 5. Accountants are settled with the real cost (refunding any unused reservation)
 
+### What gets charged
+
+Once a model call may have cost something, the reservation is settled, never left held and never released for free:
+
+- A response that completes is charged for the tokens it reports.
+- A call that fails or is cancelled part-way is charged for the tokens it had reported. If it reported none but the provider had already started sending output, it is charged the rest of the reservation, since the provider bills for that work and the real amount cannot be known.
+- A call that fails before the provider sends anything back is rolled back (released).
+- A chain (`model.chain()`) settles once for all its responses however it ends: completed, failed, closed early (for example an agent turn the user stopped), or paused by a tool raising `llm.PauseChain` (for example an agent asking the user a question). A chain that pauses before making any model call is rolled back. A chain abandoned without being closed settles when Python finalizes its iterator.
+- A response with no reported usage at all, or one the pricing provider cannot price (it raises, or returns `None`), is charged the rest of the reservation, and the problem is logged. An unpriced model is never free.
+- A model that the pricing provider's `supported_models()` does not include is refused with `ModelPricingNotFoundError` before anything is reserved.
+- Each reservation is settled or rolled back exactly once.
+
 ## Configuration
 
 Configure reservation amounts in `datasette.yaml`:
@@ -232,12 +244,13 @@ class PricingProvider(ABC):
 
 - `InsufficientBalanceError` - Raised when an accountant cannot reserve the requested amount
 - `ReservationExceededError` - Raised when actual cost exceeds the reserved amount
-- `ModelPricingNotFoundError` - Raised when pricing data is not available for a model
+- `ModelPricingNotFoundError` - Raised when pricing data is not available for a model, including by a prompt for a model that `supported_models()` does not list (before anything is reserved)
 
 ## Development
 
 ```bash
 cd datasette-llm-accountant
-pip install -e '.[dev]'
-pytest
+uv run pytest
 ```
+
+The tests never call a model provider or fetch the real price list: `tests/conftest.py` replaces the price list with a fixed one.
